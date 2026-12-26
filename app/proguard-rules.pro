@@ -21,3 +21,9 @@
 -keepclasseswithmembers class org.libredrive.app.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Bouncy Castle OpenPGP (pure Bc* lightweight APIs)
+-keep class org.libredrive.app.security.pgp.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn javax.naming.**
+

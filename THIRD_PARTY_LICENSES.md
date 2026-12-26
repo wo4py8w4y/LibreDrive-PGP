@@ -15,6 +15,9 @@ LibreDrive (`org.libredrive.app`) depends exclusively on Free and Open Source So
 | `com.squareup.okhttp3:okhttp` | Apache-2.0 | HTTPS/TLS REST client for OAuth 2.0 & Drive API v3 |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | Apache-2.0 | JSON serialization for API DTOs and credentials |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | Apache-2.0 | Structured concurrency & reactive Flows |
+| `org.bouncycastle:bcprov-jdk18on` | MIT-style (Bouncy Castle License) | Pure-Java cryptographic primitives (lightweight `Bc*` API) |
+| `org.bouncycastle:bcutil-jdk18on` | MIT-style (Bouncy Castle License) | ASN.1 / Cryptlib utility definitions required by OpenPGP |
+| `org.bouncycastle:bcpg-jdk18on` | MIT-style (Bouncy Castle License) | OpenPGP (RFC 4880/9580) streaming encryption, decryption & key parsing |
 
 ## Test-Only Dependencies
 

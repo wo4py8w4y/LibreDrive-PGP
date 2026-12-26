@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.libredrive.app.domain.util.Formatters
+import org.libredrive.app.security.pgp.PgpFileNaming
 import org.libredrive.app.ui.components.NotConnectedCallout
 import org.libredrive.app.ui.components.StackedQuotaBar
 import org.libredrive.app.ui.components.StorageDonutChart
@@ -58,6 +61,7 @@ fun StorageScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val auth by viewModel.authState.collectAsState()
+    val pgp by viewModel.pgpState.collectAsState()
 
     LaunchedEffect(auth.isSignedIn) {
         if (auth.isSignedIn) {
@@ -258,12 +262,20 @@ fun StorageScreen(
                                     Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = file.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        val isPgp = PgpFileNaming.isPgpFile(file.name, file.mimeType)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = PgpFileNaming.displayName(file.name, pgp.isEnabled),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (isPgp) {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                StoragePgpBadge()
+                                            }
+                                        }
                                         Text(
                                             text = Formatters.formatBytes(file.effectiveQuotaBytes),
                                             style = MaterialTheme.typography.bodySmall,
@@ -379,12 +391,20 @@ fun StorageScreen(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                     group.files.forEach { file ->
-                                        Text(
-                                            text = "• ${file.name}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        val isPgp = PgpFileNaming.isPgpFile(file.name, file.mimeType)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = "• ${PgpFileNaming.displayName(file.name, pgp.isEnabled)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (isPgp) {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                StoragePgpBadge()
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -411,6 +431,32 @@ fun StorageScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StoragePgpBadge() {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = "PGP encrypted",
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(10.dp),
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Text(
+                text = "PGP",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
         }
     }
 }

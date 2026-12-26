@@ -11,11 +11,11 @@ android {
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "org.libredrive.app"
+        applicationId = "org.libredrive.pgp"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.0.0-pgp"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -64,7 +64,12 @@ android {
 
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/BC1024KE.*",
+                "META-INF/BC2048KE.*",
+            )
         }
     }
 }
@@ -91,6 +96,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.bouncycastle.bcprov)
+    implementation(libs.bouncycastle.bcutil)
+    implementation(libs.bouncycastle.bcpg)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

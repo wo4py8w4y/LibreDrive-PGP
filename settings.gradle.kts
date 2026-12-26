@@ -28,5 +28,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LibreDrive"
+rootProject.name = "LibreDrive-PGP"
 include(":app")

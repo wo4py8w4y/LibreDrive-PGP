@@ -33,6 +33,7 @@ class StorageViewModel(
     val uiState: StateFlow<StorageUiState> = _uiState.asStateFlow()
 
     val authState = container.authRepository.state
+    val pgpState = container.pgpKeyRepository.state
 
     private var scanJob: Job? = null
 

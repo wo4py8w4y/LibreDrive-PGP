@@ -16,6 +16,7 @@ import org.libredrive.app.data.auth.GoogleOAuthClient
 import org.libredrive.app.data.drive.GoogleDriveApiClient
 import org.libredrive.app.data.drive.StorageAnalyzer
 import org.libredrive.app.data.local.LocalFileRepository
+import org.libredrive.app.data.pgp.PgpKeyRepository
 import org.libredrive.app.data.settings.AppSettings
 import org.libredrive.app.data.settings.SettingsRepository
 import org.libredrive.app.data.telemetry.TelemetryInterceptor
@@ -23,6 +24,8 @@ import org.libredrive.app.data.telemetry.TelemetryRepository
 import org.libredrive.app.data.transfer.TransferManager
 import org.libredrive.app.security.AndroidKeyStoreCipher
 import org.libredrive.app.security.SecurePreferencesStore
+import org.libredrive.app.security.pgp.PgpCryptoEngine
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 private val Context.libreDriveDataStore: DataStore<Preferences> by preferencesDataStore(name = "libredrive_secure_store")
@@ -50,6 +53,13 @@ class AppContainer(context: Context) {
     private val credentialStorage = SecurePreferencesStore(dataStore, cipher)
     private val oauthClient = GoogleOAuthClient(httpClient = httpClient)
 
+    val pgpCryptoEngine = PgpCryptoEngine()
+    val pgpKeyRepository = PgpKeyRepository(
+        credentialStorage = credentialStorage,
+        settingsRepository = settingsRepository,
+        cryptoEngine = pgpCryptoEngine,
+    )
+
     val authRepository = AuthRepository(
         credentialStorage = credentialStorage,
         oauthClient = oauthClient,
@@ -72,16 +82,22 @@ class AppContainer(context: Context) {
         localStorage = localFileRepository,
         settingsProvider = { latestSettings },
         isMeteredNetworkProvider = { isNetworkMetered() },
+        pgpKeyRepository = pgpKeyRepository,
+        pgpCryptoEngine = pgpCryptoEngine,
+        stagingDirProvider = { File(appContext.cacheDir, "pgp_staging").apply { mkdirs() } },
     )
 
     init {
         appScope.launch {
             settingsRepository.settings.collect { settings ->
                 latestSettings = settings
+                pgpKeyRepository.onSettingsUpdated(settings)
             }
         }
         appScope.launch {
             latestSettings = settingsRepository.settings.first()
+            pgpKeyRepository.onSettingsUpdated(latestSettings)
+            pgpKeyRepository.initialize()
             authRepository.initialize()
         }
     }

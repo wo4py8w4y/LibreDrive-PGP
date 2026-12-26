@@ -169,12 +169,14 @@ class StorageAnalyzer(
 
         fun classifyMimeType(mimeType: String, fileName: String = ""): FileCategory {
             if (mimeType == DRIVE_FOLDER_MIME_TYPE) return FileCategory.OTHER
-            val lowerMime = mimeType.lowercase()
-            val ext = fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
+            val effectiveName = org.libredrive.app.security.pgp.PgpFileNaming.underlyingFileNameForIconAndCategory(fileName)
+            val isPgpMime = org.libredrive.app.security.pgp.PgpFileNaming.isPgpMimeType(mimeType)
+            val lowerMime = if (isPgpMime) "" else mimeType.lowercase()
+            val ext = effectiveName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
             return when {
-                lowerMime.startsWith("video/") -> FileCategory.VIDEOS
-                lowerMime.startsWith("image/") -> FileCategory.IMAGES
-                lowerMime.startsWith("audio/") -> FileCategory.AUDIO
+                lowerMime.startsWith("video/") || ext in VIDEO_EXTENSIONS -> FileCategory.VIDEOS
+                lowerMime.startsWith("image/") || ext in IMAGE_EXTENSIONS -> FileCategory.IMAGES
+                lowerMime.startsWith("audio/") || ext in AUDIO_EXTENSIONS -> FileCategory.AUDIO
                 lowerMime.contains("zip") ||
                     lowerMime.contains("tar") ||
                     lowerMime.contains("gzip") ||
@@ -196,6 +198,9 @@ class StorageAnalyzer(
             }
         }
 
+        private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "mov", "avi", "webm", "wmv", "flv", "m4v", "3gp")
+        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "heic", "heif", "raw", "tiff")
+        private val AUDIO_EXTENSIONS = setOf("mp3", "wav", "flac", "aac", "ogg", "m4a", "opus", "wma")
         private val ARCHIVE_EXTENSIONS = setOf("zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "iso")
         private val DOCUMENT_EXTENSIONS = setOf(
             "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",

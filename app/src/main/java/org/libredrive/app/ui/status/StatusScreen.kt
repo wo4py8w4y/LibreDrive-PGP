@@ -70,6 +70,7 @@ fun StatusScreen(
 ) {
     val telemetry by viewModel.telemetry.collectAsState()
     val auth by viewModel.authState.collectAsState()
+    val pgp by viewModel.pgpState.collectAsState()
     val transfers by viewModel.transfers.collectAsState()
     val extras by viewModel.extras.collectAsState()
     val context = LocalContext.current
@@ -186,6 +187,9 @@ fun StatusScreen(
                     ) {
                         SecurityBadgeChip("PKCE S256")
                         SecurityBadgeChip(if (auth.isHardwareBackedKeystore) "Hardware Keystore" else "AES-256-GCM")
+                        if (pgp.isEnabled && pgp.isReadyToEncrypt) {
+                            SecurityBadgeChip("PGP AES-256 + MDC")
+                        }
                         SecurityBadgeChip("TLS-Only")
                         SecurityBadgeChip("FOSS GPL-3.0")
                     }
@@ -378,13 +382,30 @@ private fun TransferTaskCard(task: TransferTask, onCancel: () -> Unit) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${task.direction.label} • ${task.operation.label}: ${task.fileName}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${task.direction.label} • ${task.operation.label}: ${task.fileName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (task.isPgpProtected) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                            ) {
+                                Text(
+                                    text = "PGP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = buildString {
                             append(task.status.label)

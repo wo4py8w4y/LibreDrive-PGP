@@ -90,5 +90,11 @@ class StorageAnalyzerTest {
         // Verify folder aggregation terminated cleanly despite cycle and aggregated both folders
         assertEquals(2, breakdown.topFolders.size)
         assertEquals(9000L, breakdown.topFolders.first().totalBytes)
+
+        // Verify PGP-encrypted files keep underlying media/document categories seamlessly
+        assertEquals(FileCategory.VIDEOS, StorageAnalyzer.classifyMimeType("application/pgp-encrypted", "clip.mp4.pgp"))
+        assertEquals(FileCategory.DOCUMENTS, StorageAnalyzer.classifyMimeType("application/pgp-encrypted", "notes.pdf.pgp"))
+        assertEquals(FileCategory.IMAGES, StorageAnalyzer.classifyMimeType("application/pgp-encrypted", "photo.jpg.gpg"))
+        assertEquals(FileCategory.ARCHIVES, StorageAnalyzer.classifyMimeType("application/pgp-encrypted", "backup.tar.gz.pgp"))
     }
 }

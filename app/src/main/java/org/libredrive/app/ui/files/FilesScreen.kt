@@ -100,6 +100,9 @@ import org.libredrive.app.ui.components.NotConnectedCallout
 import org.libredrive.app.ui.components.TextInputDialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import org.libredrive.app.security.pgp.PgpFileNaming
 import org.libredrive.app.ui.components.fileIconForMime
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -112,6 +115,7 @@ fun FilesScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val auth by viewModel.authState.collectAsState()
+    val pgp by viewModel.pgpState.collectAsState()
     val transfers by viewModel.transferTasks.collectAsState()
     val context = LocalContext.current
 
@@ -180,11 +184,17 @@ fun FilesScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = "LibreDrive",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "LibreDrive PGP",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (pgp.isEnabled && pgp.isReadyToEncrypt) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        PgpBadgePill()
+                    }
+                }
                 Row {
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
@@ -451,6 +461,9 @@ fun FilesScreen(
                             LocalFileRow(
                                 item = item,
                                 isSelected = isSelected,
+                                pgpEnabled = pgp.isEnabled,
+                                canEncrypt = pgp.isReadyToEncrypt,
+                                canDecrypt = pgp.isReadyToDecrypt,
                                 onClick = {
                                     if (hasLocalSelection) {
                                         viewModel.toggleLocalSelection(item.id)
@@ -467,6 +480,8 @@ fun FilesScreen(
                                     viewModel.openDriveFolderPicker()
                                     folderPickerAction = FolderPickerMode.UploadToChosenFolder(item, TransferOperation.COPY)
                                 },
+                                onEncryptOnDisk = { viewModel.encryptLocalFile(item) },
+                                onDecryptCopy = { viewModel.decryptLocalFile(item) },
                                 onRename = { renameLocalTarget = item },
                                 onDelete = { deleteLocalTarget = item },
                                 onDetails = { detailsLocalTarget = item },
@@ -539,6 +554,7 @@ fun FilesScreen(
                                     file = file,
                                     isSelected = isSelected,
                                     inTrash = state.driveTrashView,
+                                    pgpEnabled = pgp.isEnabled,
                                     onClick = {
                                         if (hasDriveSelection) {
                                             viewModel.toggleDriveSelection(file.id)
@@ -611,7 +627,7 @@ fun FilesScreen(
     renameLocalTarget?.let { target ->
         TextInputDialog(
             title = "Rename Local Item",
-            initialValue = target.name,
+            initialValue = PgpFileNaming.displayName(target.name, pgp.isEnabled),
             label = "New name",
             confirmLabel = "Rename",
             onDismiss = { renameLocalTarget = null },
@@ -625,7 +641,7 @@ fun FilesScreen(
     renameDriveTarget?.let { target ->
         TextInputDialog(
             title = "Rename Drive Item",
-            initialValue = target.name,
+            initialValue = PgpFileNaming.displayName(target.name, pgp.isEnabled),
             label = "New name",
             confirmLabel = "Rename",
             onDismiss = { renameDriveTarget = null },
@@ -637,9 +653,10 @@ fun FilesScreen(
     }
 
     deleteLocalTarget?.let { target ->
+        val displayTitle = PgpFileNaming.displayName(target.name, pgp.isEnabled)
         ConfirmActionDialog(
             title = "Delete local item?",
-            message = "This will permanently delete '${target.name}' from local storage.",
+            message = "This will permanently delete '$displayTitle' from local storage.",
             confirmLabel = "Delete",
             isDestructive = true,
             onDismiss = { deleteLocalTarget = null },
@@ -652,12 +669,13 @@ fun FilesScreen(
 
     deleteDriveTarget?.let { target ->
         val permanent = state.driveTrashView
+        val displayTitle = PgpFileNaming.displayName(target.name, pgp.isEnabled)
         ConfirmActionDialog(
             title = if (permanent) "Permanently delete?" else "Move to Trash?",
             message = if (permanent) {
-                "'${target.name}' will be permanently removed from Google Drive. This cannot be undone."
+                "'$displayTitle' will be permanently removed from Google Drive. This cannot be undone."
             } else {
-                "'${target.name}' will be moved to Google Drive Trash."
+                "'$displayTitle' will be moved to Google Drive Trash."
             },
             confirmLabel = if (permanent) "Delete Forever" else "Move to Trash",
             isDestructive = permanent,
@@ -674,13 +692,21 @@ fun FilesScreen(
     }
 
     detailsDriveTarget?.let { file ->
+        val displayTitle = PgpFileNaming.displayName(file.name, pgp.isEnabled)
+        val isPgp = !file.isFolder && PgpFileNaming.isPgpFile(file.name, file.mimeType)
         AlertDialog(
             onDismissRequest = { detailsDriveTarget = null },
-            title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            title = { Text(displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     DetailRow("Type", file.mimeType)
                     DetailRow("Size", if (file.isFolder) "Folder" else Formatters.formatBytes(file.effectiveQuotaBytes))
+                    if (isPgp) {
+                        DetailRow("Encryption", "OpenPGP (AES-256 + MDC)")
+                        if (file.name != displayTitle) {
+                            DetailRow("Stored As", file.name)
+                        }
+                    }
                     if (!file.md5Checksum.isNullOrBlank()) {
                         DetailRow("MD5", file.md5Checksum)
                     }
@@ -695,14 +721,22 @@ fun FilesScreen(
     }
 
     detailsLocalTarget?.let { item ->
+        val displayTitle = PgpFileNaming.displayName(item.name, pgp.isEnabled)
+        val isPgp = !item.isDirectory && PgpFileNaming.isPgpFile(item.name, item.mimeType)
         AlertDialog(
             onDismissRequest = { detailsLocalTarget = null },
-            title = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            title = { Text(displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     DetailRow("Location", item.rootType.label)
                     DetailRow("Type", item.mimeType)
                     DetailRow("Size", if (item.isDirectory) "Folder" else Formatters.formatBytes(item.sizeBytes))
+                    if (isPgp) {
+                        DetailRow("Encryption", "OpenPGP (AES-256 + MDC)")
+                        if (item.name != displayTitle) {
+                            DetailRow("Stored As", item.name)
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -727,7 +761,7 @@ fun FilesScreen(
             title = {
                 Text(
                     when (mode) {
-                        is FolderPickerMode.MoveDriveItem -> "Move '${mode.file.name}' to..."
+                        is FolderPickerMode.MoveDriveItem -> "Move '${PgpFileNaming.displayName(mode.file.name, pgp.isEnabled)}' to..."
                         is FolderPickerMode.UploadToChosenFolder -> "Choose Drive Destination"
                         FolderPickerMode.SelectUploadDestination -> "Select Default Drive Folder"
                     },
@@ -846,16 +880,23 @@ private fun SelectionActionBar(
 private fun LocalFileRow(
     item: LocalFileItem,
     isSelected: Boolean,
+    pgpEnabled: Boolean,
+    canEncrypt: Boolean,
+    canDecrypt: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onCopyToDrive: () -> Unit,
     onMoveToDrive: () -> Unit,
     onCopyToSpecificFolder: () -> Unit,
+    onEncryptOnDisk: () -> Unit,
+    onDecryptCopy: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onDetails: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val isPgp = !item.isDirectory && PgpFileNaming.isPgpFile(item.name, item.mimeType)
+    val displayTitle = PgpFileNaming.displayName(item.name, pgpEnabled)
     val (icon, tint) = fileIconForMime(item.mimeType, item.name, item.isDirectory)
 
     Row(
@@ -882,12 +923,19 @@ private fun LocalFileRow(
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = displayTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isPgp) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    PgpBadgePill()
+                }
+            }
             Text(
                 text = if (item.isDirectory) "Folder • ${item.rootType.label}" else Formatters.formatBytes(item.sizeBytes),
                 style = MaterialTheme.typography.bodySmall,
@@ -914,6 +962,20 @@ private fun LocalFileRow(
                     leadingIcon = { Icon(Icons.Filled.FolderOpen, contentDescription = null) },
                     onClick = { menuExpanded = false; onCopyToSpecificFolder() },
                 )
+                if (pgpEnabled && !item.isDirectory && !isPgp && canEncrypt) {
+                    DropdownMenuItem(
+                        text = { Text("Encrypt on Disk (PGP)") },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        onClick = { menuExpanded = false; onEncryptOnDisk() },
+                    )
+                }
+                if (isPgp && canDecrypt) {
+                    DropdownMenuItem(
+                        text = { Text("Decrypt Copy (PGP)") },
+                        leadingIcon = { Icon(Icons.Filled.LockOpen, contentDescription = null) },
+                        onClick = { menuExpanded = false; onDecryptCopy() },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text("Rename") },
                     leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -940,6 +1002,7 @@ private fun DriveFileRow(
     file: DriveFile,
     isSelected: Boolean,
     inTrash: Boolean,
+    pgpEnabled: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDownloadCopy: () -> Unit,
@@ -953,6 +1016,8 @@ private fun DriveFileRow(
     onDetails: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val isPgp = !file.isFolder && PgpFileNaming.isPgpFile(file.name, file.mimeType)
+    val displayTitle = PgpFileNaming.displayName(file.name, pgpEnabled)
     val (icon, tint) = fileIconForMime(file.mimeType, file.name, file.isFolder)
 
     Row(
@@ -981,12 +1046,16 @@ private fun DriveFileRow(
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = file.name,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (isPgp) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    PgpBadgePill()
+                }
                 if (file.starred) {
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
@@ -1069,13 +1138,39 @@ private fun DriveFileRow(
 }
 
 @Composable
+private fun PgpBadgePill() {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Lock,
+                contentDescription = "PGP encrypted",
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(10.dp),
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Text(
+                text = "PGP",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+        }
+    }
+}
+
+@Composable
 private fun DetailRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "$label:",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(72.dp),
+            modifier = Modifier.width(88.dp),
         )
         Text(
             text = value,

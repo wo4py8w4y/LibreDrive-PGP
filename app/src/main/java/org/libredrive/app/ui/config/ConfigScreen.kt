@@ -67,9 +67,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Checkbox
 import org.libredrive.app.data.settings.AppSettings
 import org.libredrive.app.domain.model.AuthStatus
 import org.libredrive.app.domain.model.OAuthScopeOption
+import org.libredrive.app.domain.model.PgpKeyMetadata
 import org.libredrive.app.domain.util.CredentialsJsonParser
 import org.libredrive.app.domain.util.Formatters
 import org.libredrive.app.ui.components.ConfirmActionDialog
@@ -83,6 +89,7 @@ fun ConfigScreen(
     onShowMessage: (String) -> Unit,
 ) {
     val auth by viewModel.authState.collectAsState()
+    val pgp by viewModel.pgpState.collectAsState()
     val settings by viewModel.settings.collectAsState(initial = AppSettings())
     val uiMsg by viewModel.uiMessage.collectAsState()
     val context = LocalContext.current
@@ -96,6 +103,12 @@ fun ConfigScreen(
     var secretVisible by remember { mutableStateOf(false) }
     var showWipeConfirm by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var showPastePublicKeyDialog by remember { mutableStateOf(false) }
+    var showPasteSecretKeyDialog by remember { mutableStateOf(false) }
+    var pendingSecretKeyBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showUnlockPassphraseDialog by remember { mutableStateOf(false) }
+    var showRemovePgpConfirm by remember { mutableStateOf(false) }
+    var pgpHelpExpanded by remember { mutableStateOf(false) }
 
     val jsonPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -106,6 +119,32 @@ fun ConfigScreen(
                 viewModel.importCredentialsJson(raw)
             } catch (e: Exception) {
                 onShowMessage("Could not read JSON file: ${e.message}")
+            }
+        }
+    }
+
+    val pgpPublicKeyPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                viewModel.importPgpPublicKey(bytes)
+            } catch (e: Exception) {
+                onShowMessage("Could not read PGP public key file: ${e.message}")
+            }
+        }
+    }
+
+    val pgpSecretKeyPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                pendingSecretKeyBytes = bytes
+            } catch (e: Exception) {
+                onShowMessage("Could not read PGP secret key file: ${e.message}")
             }
         }
     }
@@ -559,6 +598,196 @@ fun ConfigScreen(
             }
         }
 
+        // Optional PGP Encryption Card (User-Supplied Keys)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("PGP Encryption (Optional)", style = MaterialTheme.typography.titleMedium)
+                        }
+                        if (pgp.isEnabled && pgp.isReadyToEncrypt) {
+                            SecurityBadgeChip("Active")
+                        }
+                    }
+
+                    Text(
+                        "Supply your own OpenPGP key to transparently encrypt files written to disk and files in transit to Google Drive (AES-256 + MDC integrity). LibreDrive never generates PGP keys inside the app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    SwitchSettingRow(
+                        title = "Enable PGP Encryption",
+                        subtitle = if (pgp.isReadyToEncrypt) {
+                            "Encrypted files appear seamlessly with a PGP badge."
+                        } else {
+                            "Import a public key below to turn on encryption."
+                        },
+                        checked = pgp.isEnabled,
+                        onCheckedChange = { viewModel.setPgpEnabled(it) },
+                    )
+
+                    if (pgp.isEnabled || pgp.publicKeyMeta != null) {
+                        SwitchSettingRow(
+                            title = "Encrypt Files Written to Local Disk",
+                            subtitle = "Streams downloads straight into OpenPGP ciphertext so plaintext never touches disk.",
+                            checked = pgp.encryptLocalDiskWrites,
+                            onCheckedChange = { viewModel.setPgpEncryptDiskWrites(it) },
+                        )
+                        SwitchSettingRow(
+                            title = "Encrypt Uploads in Transit & on Drive",
+                            subtitle = "Encrypts local files before uploading to Google Drive (skips already-encrypted .pgp files).",
+                            checked = pgp.encryptUploadsInTransit,
+                            onCheckedChange = { viewModel.setPgpEncryptInTransit(it) },
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    // Public Key Section
+                    Text("Public Key (Required for Encryption)", style = MaterialTheme.typography.titleSmall)
+                    val pubMeta = pgp.publicKeyMeta
+                    if (pubMeta != null) {
+                        PgpKeyMetadataCard(meta = pubMeta, label = "Encryption Key")
+                    } else {
+                        Text(
+                            "No public key imported yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { pgpPublicKeyPicker.launch(arrayOf("*/*")) }) {
+                            Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Import Key File")
+                        }
+                        OutlinedButton(onClick = { showPastePublicKeyDialog = true }) {
+                            Text("Paste Key")
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Secret Key Section (Optional)
+                    Text("Secret Key (Optional — for Decryption)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Only needed if you want LibreDrive PGP to decrypt files on-device. You can decrypt elsewhere using GnuPG/OpenKeychain with just the public key above.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val secMeta = pgp.secretKeyMeta
+                    if (secMeta != null) {
+                        PgpKeyMetadataCard(meta = secMeta, label = "Decryption Key")
+                        val unlockStatus = when {
+                            pgp.hasSessionPassphrase -> "Unlocked for this session"
+                            pgp.hasStoredPassphrase -> "Passphrase stored in Android Keystore"
+                            pgp.isReadyToDecrypt -> "Unlocked (no passphrase)"
+                            else -> "Locked — enter passphrase to decrypt"
+                        }
+                        Text(
+                            text = unlockStatus,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (pgp.isReadyToDecrypt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(onClick = { pgpSecretKeyPicker.launch(arrayOf("*/*")) }) {
+                            Text("Import Secret Key")
+                        }
+                        OutlinedButton(onClick = { showPasteSecretKeyDialog = true }) {
+                            Text("Paste Secret")
+                        }
+                        if (secMeta != null) {
+                            when {
+                                !pgp.isReadyToDecrypt -> {
+                                    Button(onClick = { showUnlockPassphraseDialog = true }) {
+                                        Icon(Icons.Filled.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Unlock")
+                                    }
+                                }
+                                pgp.hasStoredPassphrase -> {
+                                    OutlinedButton(onClick = { viewModel.forgetStoredPgpPassphrase() }) {
+                                        Text("Forget Passphrase")
+                                    }
+                                }
+                                pgp.hasSessionPassphrase -> {
+                                    OutlinedButton(onClick = { viewModel.lockPgpPassphrase() }) {
+                                        Text("Lock Session")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (pubMeta != null || secMeta != null) {
+                        TextButton(
+                            onClick = { showRemovePgpConfirm = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) {
+                            Text("Remove PGP Keys")
+                        }
+                    }
+
+                    // Expandable novice guide
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { pgpHelpExpanded = !pgpHelpExpanded }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "How to export your own PGP key",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Icon(
+                            imageVector = if (pgpHelpExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    if (pgpHelpExpanded) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("• GnuPG CLI (public): gpg --armor --export you@example.com > pubkey.asc", style = MaterialTheme.typography.bodySmall)
+                                Text("• GnuPG CLI (secret): gpg --armor --export-secret-keys you@example.com > seckey.asc", style = MaterialTheme.typography.bodySmall)
+                                Text("• Android / Desktop: Export your .asc key from OpenKeychain or Kleopatra and import it here.", style = MaterialTheme.typography.bodySmall)
+                                Text("Tip: Keep your secret key backed up safely offline.", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Security & FOSS Verification Card
         item {
             Card(
@@ -574,13 +803,14 @@ fun ConfigScreen(
                     ) {
                         SecurityBadgeChip(if (auth.isHardwareBackedKeystore) "Hardware Keystore" else "Android Keystore AES-256")
                         SecurityBadgeChip("OAuth PKCE S256")
+                        SecurityBadgeChip("OpenPGP AES-256")
                         SecurityBadgeChip("No Play Services")
                         SecurityBadgeChip("allowBackup=false")
                         SecurityBadgeChip("TLS-Only")
                         SecurityBadgeChip("GPL-3.0")
                     }
                     Text(
-                        "LibreDrive contains zero analytics, zero crash-reporting SDKs, zero ads, and zero proprietary blobs. Every dependency is Apache-2.0 or FOSS.",
+                        "LibreDrive PGP contains zero analytics, zero crash-reporting SDKs, zero ads, and zero proprietary blobs. Every dependency is Apache-2.0, MIT-style (Bouncy Castle), or FOSS.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -602,8 +832,8 @@ fun ConfigScreen(
 
     if (showWipeConfirm) {
         ConfirmActionDialog(
-            title = "Wipe all credentials & settings?",
-            message = "LibreDrive will request token revocation from Google, delete your encrypted Client ID & tokens from Android Keystore storage, and reset all preferences.",
+            title = "Wipe all credentials, PGP keys & settings?",
+            message = "LibreDrive PGP will request token revocation from Google, delete your encrypted Client ID, OAuth tokens, and imported PGP keys from Android Keystore storage, and reset all preferences.",
             confirmLabel = "Wipe Everything",
             isDestructive = true,
             onDismiss = { showWipeConfirm = false },
@@ -614,17 +844,88 @@ fun ConfigScreen(
         )
     }
 
+    if (showRemovePgpConfirm) {
+        ConfirmActionDialog(
+            title = "Remove imported PGP keys?",
+            message = "PGP encryption will be turned off and your stored public/secret keys (and any remembered passphrase) will be deleted from this device. Files already encrypted on Drive or disk are not modified.",
+            confirmLabel = "Remove Keys",
+            isDestructive = true,
+            onDismiss = { showRemovePgpConfirm = false },
+            onConfirm = {
+                viewModel.removePgpKeys()
+                showRemovePgpConfirm = false
+            },
+        )
+    }
+
+    if (showPastePublicKeyDialog) {
+        PasteKeyDialog(
+            title = "Paste OpenPGP Public Key",
+            placeholder = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...",
+            onDismiss = { showPastePublicKeyDialog = false },
+            onConfirm = { text ->
+                viewModel.importPgpPublicKey(text.toByteArray(Charsets.UTF_8))
+                showPastePublicKeyDialog = false
+            },
+        )
+    }
+
+    if (showPasteSecretKeyDialog) {
+        PasteKeyDialog(
+            title = "Paste OpenPGP Secret Key",
+            placeholder = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n...",
+            onDismiss = { showPasteSecretKeyDialog = false },
+            onConfirm = { text ->
+                pendingSecretKeyBytes = text.toByteArray(Charsets.UTF_8)
+                showPasteSecretKeyDialog = false
+            },
+        )
+    }
+
+    pendingSecretKeyBytes?.let { secretBytes ->
+        PassphraseDialog(
+            title = "Import Secret Key Passphrase",
+            message = "Enter your key's passphrase (leave blank if the key has no passphrase).",
+            allowEmpty = true,
+            initialRemember = pgp.storePassphraseInKeystore,
+            onDismiss = { pendingSecretKeyBytes = null },
+            onConfirm = { passphrase, remember ->
+                viewModel.importPgpSecretKey(
+                    rawBytes = secretBytes,
+                    passphrase = passphrase.takeIf { it.isNotEmpty() },
+                    rememberPassphraseInKeystore = remember,
+                )
+                pendingSecretKeyBytes = null
+            },
+        )
+    }
+
+    if (showUnlockPassphraseDialog) {
+        PassphraseDialog(
+            title = "Unlock PGP Secret Key",
+            message = "Enter the passphrase to unlock decryption for this session (optionally store encrypted in Android Keystore).",
+            allowEmpty = false,
+            initialRemember = pgp.storePassphraseInKeystore,
+            onDismiss = { showUnlockPassphraseDialog = false },
+            onConfirm = { passphrase, remember ->
+                viewModel.unlockPgpPassphrase(passphrase, remember)
+                showUnlockPassphraseDialog = false
+            },
+        )
+    }
+
     if (showLicensesDialog) {
         AlertDialog(
             onDismissRequest = { showLicensesDialog = false },
             title = { Text("Open Source Licenses") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("LibreDrive — GNU GPL v3.0", style = MaterialTheme.typography.titleSmall)
+                    Text("LibreDrive PGP — GNU GPL v3.0", style = MaterialTheme.typography.titleSmall)
                     Text("• AndroidX Core / Activity / Lifecycle / Navigation / DataStore / Browser / DocumentFile (Apache-2.0)", style = MaterialTheme.typography.bodySmall)
                     Text("• Jetpack Compose & Material 3 (Apache-2.0)", style = MaterialTheme.typography.bodySmall)
                     Text("• OkHttp 4.12 (Apache-2.0)", style = MaterialTheme.typography.bodySmall)
                     Text("• Kotlinx Coroutines & Serialization (Apache-2.0)", style = MaterialTheme.typography.bodySmall)
+                    Text("• Bouncy Castle bcprov / bcutil / bcpg 1.80 (MIT-style Bouncy Castle License)", style = MaterialTheme.typography.bodySmall)
                     Text("Zero Google Play Services or proprietary libraries.", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                 }
             },
@@ -633,6 +934,136 @@ fun ConfigScreen(
             },
         )
     }
+}
+
+@Composable
+private fun PgpKeyMetadataCard(meta: PgpKeyMetadata, label: String) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(meta.primaryUserId, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("${meta.algorithmName} ${meta.bitStrength}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                text = "$label • ID: ${meta.keyIdHex}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = meta.formattedFingerprint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (meta.isExpired) {
+                Text("Warning: This key is expired.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PasteKeyDialog(
+    title: String,
+    placeholder: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text(placeholder) },
+                minLines = 5,
+                maxLines = 10,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(text.trim()) }, enabled = text.isNotBlank()) {
+                Text("Import")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun PassphraseDialog(
+    title: String,
+    message: String,
+    allowEmpty: Boolean,
+    initialRemember: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray, Boolean) -> Unit,
+) {
+    var passphrase by remember { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+    var rememberInKeystore by remember { mutableStateOf(initialRemember) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(message, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = { passphrase = it },
+                    label = { Text("Passphrase") },
+                    singleLine = true,
+                    visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { visible = !visible }) {
+                            Icon(
+                                imageVector = if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (visible) "Hide passphrase" else "Show passphrase",
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { rememberInKeystore = !rememberInKeystore },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = rememberInKeystore, onCheckedChange = { rememberInKeystore = it })
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Remember passphrase in Android Keystore", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chars = passphrase.toCharArray()
+                    passphrase = ""
+                    onConfirm(chars, rememberInKeystore)
+                },
+                enabled = allowEmpty || passphrase.isNotEmpty(),
+            ) {
+                Text("Continue")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { passphrase = ""; onDismiss() }) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

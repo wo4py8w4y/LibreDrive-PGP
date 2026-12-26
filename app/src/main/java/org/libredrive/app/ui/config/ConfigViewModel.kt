@@ -125,6 +125,7 @@ class ConfigViewModel(
     fun signOutAndRevoke() {
         viewModelScope.launch {
             container.authRepository.signOutAndRevoke()
+            container.pgpKeyRepository.clearSessionMemoryOnly()
             _uiMessage.update { it.copy(statusMessage = "Signed out and requested Google token revocation.") }
         }
     }
@@ -132,9 +133,112 @@ class ConfigViewModel(
     fun wipeAllCredentialsAndData() {
         viewModelScope.launch {
             container.authRepository.wipeAllData()
+            container.pgpKeyRepository.clearPgpKeys()
             container.settingsRepository.clearAll()
             container.telemetryRepository.resetSession()
-            _uiMessage.update { it.copy(statusMessage = "All credentials, tokens, and settings were wiped.") }
+            _uiMessage.update { it.copy(statusMessage = "All credentials, tokens, PGP keys, and settings were wiped.") }
+        }
+    }
+
+    val pgpState = container.pgpKeyRepository.state
+
+    fun setPgpEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            if (enabled && !container.pgpKeyRepository.state.value.isReadyToEncrypt) {
+                _uiMessage.update {
+                    it.copy(errorMessage = "Import a valid OpenPGP public key first before enabling PGP encryption.")
+                }
+                return@launch
+            }
+            container.settingsRepository.setPgpEnabled(enabled)
+        }
+    }
+
+    fun setPgpEncryptDiskWrites(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setPgpEncryptDiskWrites(enabled) }
+    }
+
+    fun setPgpEncryptInTransit(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setPgpEncryptInTransit(enabled) }
+    }
+
+    fun importPgpPublicKey(rawBytes: ByteArray) {
+        viewModelScope.launch {
+            container.pgpKeyRepository.importPublicKey(rawBytes)
+                .onSuccess { meta ->
+                    container.settingsRepository.setPgpEnabled(true)
+                    _uiMessage.update {
+                        it.copy(statusMessage = "Imported PGP public key (${meta.algorithmName} ${meta.bitStrength}-bit) and enabled PGP encryption.")
+                    }
+                }
+                .onFailure { err ->
+                    _uiMessage.update { it.copy(errorMessage = err.message ?: "Failed to import PGP public key.") }
+                }
+        }
+    }
+
+    fun importPgpSecretKey(
+        rawBytes: ByteArray,
+        passphrase: CharArray?,
+        rememberPassphraseInKeystore: Boolean,
+    ) {
+        viewModelScope.launch {
+            try {
+                val hadPublicKeyBefore = container.pgpKeyRepository.state.value.publicKeyMeta != null
+                container.pgpKeyRepository.importSecretKey(rawBytes, passphrase, rememberPassphraseInKeystore)
+                    .onSuccess { meta ->
+                        val autoEnabled = !hadPublicKeyBefore && container.pgpKeyRepository.state.value.isReadyToEncrypt
+                        if (autoEnabled) {
+                            container.settingsRepository.setPgpEnabled(true)
+                        }
+                        val status = if (autoEnabled) {
+                            "Imported PGP secret key (${meta.keyIdHex}). Encryption & decryption are ready."
+                        } else {
+                            "Imported PGP secret key (${meta.keyIdHex}). Ready for decryption."
+                        }
+                        _uiMessage.update { it.copy(statusMessage = status) }
+                    }
+                    .onFailure { err ->
+                        _uiMessage.update { it.copy(errorMessage = err.message ?: "Failed to import PGP secret key.") }
+                    }
+            } finally {
+                passphrase?.let { java.util.Arrays.fill(it, '\u0000') }
+            }
+        }
+    }
+
+    fun unlockPgpPassphrase(passphrase: CharArray, rememberInKeystore: Boolean) {
+        viewModelScope.launch {
+            try {
+                container.pgpKeyRepository.unlockSessionPassphrase(passphrase, rememberInKeystore)
+                    .onSuccess {
+                        _uiMessage.update { it.copy(statusMessage = "PGP secret key unlocked for decryption.") }
+                    }
+                    .onFailure { err ->
+                        _uiMessage.update { it.copy(errorMessage = err.message ?: "Incorrect PGP passphrase.") }
+                    }
+            } finally {
+                java.util.Arrays.fill(passphrase, '\u0000')
+            }
+        }
+    }
+
+    fun lockPgpPassphrase() {
+        container.pgpKeyRepository.lockSessionPassphrase()
+        _uiMessage.update { it.copy(statusMessage = "Cleared PGP passphrase from session memory.") }
+    }
+
+    fun forgetStoredPgpPassphrase() {
+        viewModelScope.launch {
+            container.pgpKeyRepository.forgetStoredPassphrase()
+            _uiMessage.update { it.copy(statusMessage = "Forgot stored PGP passphrase and locked secret key.") }
+        }
+    }
+
+    fun removePgpKeys() {
+        viewModelScope.launch {
+            container.pgpKeyRepository.clearPgpKeys()
+            _uiMessage.update { it.copy(statusMessage = "Removed PGP keys and disabled PGP encryption.") }
         }
     }
 

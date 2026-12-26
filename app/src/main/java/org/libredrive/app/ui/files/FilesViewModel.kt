@@ -72,6 +72,7 @@ class FilesViewModel(
     val uiState: StateFlow<FilesUiState> = _uiState.asStateFlow()
 
     val authState = container.authRepository.state
+    val pgpState = container.pgpKeyRepository.state
     val transferTasks = container.transferManager.tasks
 
     init {
@@ -272,14 +273,48 @@ class FilesViewModel(
     }
 
     fun renameLocalItem(item: LocalFileItem, newName: String) {
+        val actualNewName = org.libredrive.app.security.pgp.PgpFileNaming.preserveSuffixOnRename(item.name, newName)
         viewModelScope.launch {
             try {
-                container.localFileRepository.rename(item, newName)
-                _uiState.update { it.copy(infoMessage = "Renamed to '$newName'.") }
+                container.localFileRepository.rename(item, actualNewName)
+                _uiState.update { it.copy(infoMessage = "Renamed to '${newName.trim()}'.") }
                 refreshLocal()
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = e.message ?: "Could not rename item.") }
             }
+        }
+    }
+
+    fun encryptLocalFile(item: LocalFileItem, deletePlaintextAfterVerify: Boolean = true) {
+        val parentDir = _uiState.value.localCurrentDir ?: return
+        viewModelScope.launch {
+            container.transferManager.encryptLocalFileInPlace(parentDir, item, deletePlaintextAfterVerify)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            infoMessage = "Encrypted '${item.name}' on disk with OpenPGP.",
+                            selectedLocalIds = it.selectedLocalIds - item.id,
+                        )
+                    }
+                    refreshLocal()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = err.message ?: "Local PGP encryption failed.") }
+                }
+        }
+    }
+
+    fun decryptLocalFile(item: LocalFileItem) {
+        val parentDir = _uiState.value.localCurrentDir ?: return
+        viewModelScope.launch {
+            container.transferManager.decryptLocalFileCopy(parentDir, item)
+                .onSuccess { decrypted ->
+                    _uiState.update { it.copy(infoMessage = "Decrypted copy saved as '${decrypted.name}'.") }
+                    refreshLocal()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = err.message ?: "Local PGP decryption failed.") }
+                }
         }
     }
 
@@ -429,10 +464,11 @@ class FilesViewModel(
     }
 
     fun renameDriveItem(file: DriveFile, newName: String) {
+        val actualNewName = org.libredrive.app.security.pgp.PgpFileNaming.preserveSuffixOnRename(file.name, newName)
         viewModelScope.launch {
             try {
-                container.driveClient.renameFile(file.id, newName)
-                _uiState.update { it.copy(infoMessage = "Renamed to '$newName'.") }
+                container.driveClient.renameFile(file.id, actualNewName)
+                _uiState.update { it.copy(infoMessage = "Renamed to '${newName.trim()}'.") }
                 refreshDrive(resetPage = true)
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = e.message ?: "Failed to rename on Drive.") }

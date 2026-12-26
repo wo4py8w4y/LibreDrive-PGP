@@ -23,13 +23,17 @@ import java.util.concurrent.TimeUnit
 private class InMemoryCredentialStorage : SecureCredentialStorage {
     var creds: OAuthClientCredentials? = null
     var tokens: TokenBundle? = null
+    var pgp: org.libredrive.app.domain.model.PgpStoredKeyMaterial? = null
     override val isHardwareBacked: Boolean = false
     override suspend fun saveCredentials(credentials: OAuthClientCredentials) { creds = credentials }
     override suspend fun loadCredentials(): OAuthClientCredentials? = creds
     override suspend fun saveTokenBundle(bundle: TokenBundle) { tokens = bundle }
     override suspend fun loadTokenBundle(): TokenBundle? = tokens
+    override suspend fun savePgpMaterial(material: org.libredrive.app.domain.model.PgpStoredKeyMaterial) { pgp = material }
+    override suspend fun loadPgpMaterial(): org.libredrive.app.domain.model.PgpStoredKeyMaterial? = pgp
+    override suspend fun clearPgpMaterial() { pgp = null }
     override suspend fun clearTokens() { tokens = null }
-    override suspend fun wipeAll() { creds = null; tokens = null }
+    override suspend fun wipeAll() { creds = null; tokens = null; pgp = null }
 }
 
 class AuthRepositoryTest {

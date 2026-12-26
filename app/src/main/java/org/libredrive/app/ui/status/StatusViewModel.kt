@@ -23,6 +23,7 @@ class StatusViewModel(
 
     val telemetry = container.telemetryRepository.snapshot
     val authState = container.authRepository.state
+    val pgpState = container.pgpKeyRepository.state
     val transfers = container.transferManager.tasks
 
     private val _extras = MutableStateFlow(

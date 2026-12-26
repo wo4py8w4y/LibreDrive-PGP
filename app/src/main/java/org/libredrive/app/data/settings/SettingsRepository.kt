@@ -21,6 +21,10 @@ data class AppSettings(
     val selectedScope: OAuthScopeOption = OAuthScopeOption.FULL_DRIVE,
     val safTreeUris: Set<String> = emptySet(),
     val wizardCompletedSteps: Set<Int> = emptySet(),
+    val pgpEnabled: Boolean = false,
+    val pgpEncryptDiskWrites: Boolean = true,
+    val pgpEncryptInTransit: Boolean = true,
+    val pgpStorePassphrase: Boolean = false,
 ) {
     companion object {
         const val CHUNK_ALIGNMENT_BYTES = 262_144 // 256 KiB required by Google Drive resumable upload
@@ -56,6 +60,10 @@ class SettingsRepository(
             wizardCompletedSteps = (prefs[KEY_WIZARD_COMPLETED_STEPS] ?: emptySet())
                 .mapNotNull { it.toIntOrNull() }
                 .toSet(),
+            pgpEnabled = prefs[KEY_PGP_ENABLED] ?: false,
+            pgpEncryptDiskWrites = prefs[KEY_PGP_ENCRYPT_DISK_WRITES] ?: true,
+            pgpEncryptInTransit = prefs[KEY_PGP_ENCRYPT_IN_TRANSIT] ?: true,
+            pgpStorePassphrase = prefs[KEY_PGP_STORE_PASSPHRASE] ?: false,
         )
     }
 
@@ -109,6 +117,22 @@ class SettingsRepository(
         }
     }
 
+    suspend fun setPgpEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_PGP_ENABLED] = enabled }
+    }
+
+    suspend fun setPgpEncryptDiskWrites(enabled: Boolean) {
+        dataStore.edit { it[KEY_PGP_ENCRYPT_DISK_WRITES] = enabled }
+    }
+
+    suspend fun setPgpEncryptInTransit(enabled: Boolean) {
+        dataStore.edit { it[KEY_PGP_ENCRYPT_IN_TRANSIT] = enabled }
+    }
+
+    suspend fun setPgpStorePassphrase(enabled: Boolean) {
+        dataStore.edit { it[KEY_PGP_STORE_PASSPHRASE] = enabled }
+    }
+
     suspend fun resetWizard() {
         dataStore.edit { prefs ->
             prefs.remove(KEY_WIZARD_COMPLETED_STEPS)
@@ -128,5 +152,9 @@ class SettingsRepository(
         val KEY_SELECTED_SCOPE = stringPreferencesKey("selected_scope")
         val KEY_SAF_TREE_URIS = stringSetPreferencesKey("saf_tree_uris")
         val KEY_WIZARD_COMPLETED_STEPS = stringSetPreferencesKey("wizard_completed_steps")
+        val KEY_PGP_ENABLED = booleanPreferencesKey("pgp_enabled")
+        val KEY_PGP_ENCRYPT_DISK_WRITES = booleanPreferencesKey("pgp_encrypt_disk_writes")
+        val KEY_PGP_ENCRYPT_IN_TRANSIT = booleanPreferencesKey("pgp_encrypt_in_transit")
+        val KEY_PGP_STORE_PASSPHRASE = booleanPreferencesKey("pgp_store_passphrase")
     }
 }

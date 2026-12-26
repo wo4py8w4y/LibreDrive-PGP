@@ -1,49 +1,32 @@
-# LibreDrive
+# LibreDrive PGP
 
-**LibreDrive** (`org.libredrive.app`) is a 100% Free and Open Source (GPL-3.0) Android file manager for Google Drive and local storage.
+**LibreDrive PGP** (`org.libredrive.pgp`) is a fork of [LibreDrive](../LibreDrive) (`org.libredrive.app`) that adds optional, seamless **OpenPGP (AES-256 + MDC)** encryption for files written to local disk and files in transit to/from Google Drive — using user-supplied PGP keys (no in-app key generation required).
 
-It uses **zero Google Play Services**, **zero Firebase**, **zero analytics/ads/crash SDKs**, and **zero proprietary blobs** — making it suitable for F-Droid, de-Googled Android ROMs (GrapheneOS, CalyxOS, LineageOS), and privacy-conscious users.
+It remains **100% Free and Open Source (GPL-3.0)** with **zero Google Play Services**, **zero Firebase**, **zero analytics/ads/crash SDKs**, and **zero proprietary blobs**.
 
-## Features
+## What's New in This Fork
 
-- **Unified File Manager (Local Storage & Google Drive)**
-  - Browse your App Workspace, user-linked Storage Access Framework (SAF) folders (`Downloads`, `DCIM`, SD cards), or optional full device storage (`MANAGE_EXTERNAL_STORAGE`).
-  - Browse **My Drive** and **Trash**, search, sort (Name / Modified / Size), create folders, rename, move between Drive folders, duplicate, star/unstar, trash, restore, and permanently delete.
-  - Multi-select contextual actions: **Copy → Drive**, **Move → Drive**, **Copy → Local**, **Move → Local**.
-  - **Safe Verified Moves**: Before deleting any source file on a Move operation, LibreDrive verifies the returned ID, byte size, and MD5 checksum (for regular files). If transfer fails, is cancelled, or checksum mismatches, the source file is preserved intact.
-  - Exports native Google Workspace docs (Docs → PDF, Sheets → XLSX, Slides → PPTX, Drawings → PNG) on download.
+- **Optional Seamless OpenPGP Encryption (Setup → PGP Encryption)**
+  - **Bring your own key**: Import an ASCII-armored (`.asc`) or binary OpenPGP public key (and optionally a secret key + passphrase for decryption) by file picker or paste dialog. LibreDrive PGP never generates keys inside the app.
+  - **Encrypt files written to local disk**: Downloads from Google Drive (and existing local files via **Encrypt on Disk (PGP)**) are streamed straight through OpenPGP `AES-256` with an MDC integrity packet so plaintext never touches local storage.
+  - **Encrypt files in transit & on Google Drive**: Local files are encrypted into a ciphertext staging stream before upload and uploaded with `.pgp` suffix and `application/pgp-encrypted` MIME type. Already-encrypted `.pgp`/`.gpg` files are uploaded/downloaded without double-encrypting.
+  - **Seamless UX**: In the Files view, encrypted files display clean filenames (with a compact `PGP` badge), retain their underlying file-type icon and **Storage Breakdown** category (e.g., `vacation.mp4.pgp` categorizes under **Videos**), and preserve `.pgp` automatically on rename.
+  - **Pure Bouncy Castle lightweight (`Bc*`) APIs**: Avoids Android's stripped built-in JCA `"BC"` provider entirely.
+  - **Android Keystore at rest**: Imported PGP key material (and optional remembered passphrase) is encrypted with Android Keystore `AES-256-GCM` and excluded from backups. Session-only passphrases live in memory as a `CharArray` and are zeroed on lock/sign-out/wipe.
 
-- **Novice-Friendly Setup Wizard (Setup Tab)**
-  - Interactive 5-step walkthrough explaining how to create your own free Google Cloud **Desktop app** OAuth Client ID.
-  - Direct links to each Google Cloud Console screen, Test User warning, one-tap **`credentials.json` import**, and manual Client ID / optional Client Secret entry with live format validation.
-  - Choice between **Full Google Drive** (`drive`) and least-privilege **App-Created Files Only** (`drive.file`) scopes.
+## Core LibreDrive Features
 
-- **Live Telemetry & Status Page (Status Tab)**
-  - **Token Lifetime Gauge**: Animated 270° radial countdown, issued time, refresh token presence, refresh counter, and manual **Refresh Token Now**.
-  - **Connection & Copying Speed**: Real-time rolling 60-second Upload/Download line chart (Compose Canvas), current/peak/average throughput, total bytes transferred, network type badge, and active transfer progress cards with ETA and cancel.
-  - **API Calls Telemetry**: Total calls, calls/minute, success rate %, P95 latency, category breakdown bar chart, copyable sanitized JSON summary, and recent sanitized API call log (query strings, auth codes, and tokens are stripped before recording).
-
-- **Storage Space Breakdown (Storage Tab)**
-  - Instant account quota bar (**Drive Files**, **Trash**, **Other Google Services**, **Free Space**).
-  - Deep paginated scanner producing a **file-type donut chart** (Videos, Images, Audio, Documents, Archives, Other, Trash), top 15 largest files (with quick Trash action), top 10 folders by recursive descendant size (with cycle protection), and **exact duplicate detection by MD5** showing reclaimable space.
-
-## Security Architecture
-
-- **RFC 8252 + RFC 7636 OAuth 2.0 PKCE (`S256`)** via AndroidX Custom Tabs (`androidx.browser`) and an ephemeral loopback callback server strictly bound to `127.0.0.1:0`.
-- **Constant-time `state` verification** (`MessageDigest.isEqual`) to prevent CSRF attacks.
-- **Android Keystore `AES-256-GCM`** encryption at rest for OAuth Client ID/Secret and access/refresh tokens in Jetpack DataStore.
-- **`allowBackup="false"`**, explicit backup/device-transfer exclusion rules, and **TLS-only** `network_security_config.xml`.
-- **Drive query escaping** (`\` and `'`), filename traversal checks, and zero secret logging in telemetry.
+- Unified Local Storage (App Workspace, SAF tree folders, optional full device storage) and Google Drive (`My Drive` & `Trash`) file manager.
+- Verified Safe Moves (ID + size + MD5 checksum verified before deleting source; corrupt local downloads removed on mismatch).
+- Novice 5-step guided Google Cloud Desktop OAuth PKCE setup wizard (`credentials.json` import or manual entry).
+- Live Status & Telemetry dashboard (token lifetime gauge, rolling 60-second throughput line chart, sanitized API logs).
+- Drive storage breakdown (stacked quota bar, category donut chart, largest files, top folders with cycle guard, exact MD5 duplicates).
 
 ## Building & Testing
 
 ```bash
-./gradlew testDebugUnitTest
-./gradlew lintDebug
-./gradlew assembleDebug
+./gradlew clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
 ```
-
-Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## License
 

@@ -35,6 +35,7 @@ data class TransferTask(
     val errorMessage: String? = null,
     val startedAtMs: Long,
     val completedAtMs: Long? = null,
+    val isPgpProtected: Boolean = false,
 ) {
     val progressFraction: Float
         get() = when {
