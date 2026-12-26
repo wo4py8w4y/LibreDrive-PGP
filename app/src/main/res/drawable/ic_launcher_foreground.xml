@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Folder base -->
+    <path
+        android:fillColor="#E6F4F1"
+        android:pathData="M28,40c0,-3.3 2.7,-6 6,-6h13l5,6h22c3.3,0 6,2.7 6,6v24c0,3.3 -2.7,6 -6,6H34c-3.3,0 -6,-2.7 -6,-6V40z" />
+    <!-- Cloud/Sync emblem inside folder -->
+    <path
+        android:fillColor="#0F4C5C"
+        android:pathData="M54,48c-5,0 -9.2,3.4 -10.3,8.1c-3.3,0.5 -5.7,3.3 -5.7,6.7c0,3.7 3,6.8 6.8,6.8h18.4c3.4,0 6.2,-2.8 6.2,-6.2c0,-3.2 -2.4,-5.8 -5.5,-6.1C62.8,51.9 58.8,48 54,48z" />
+    <!-- Up arrow representing LibreDrive transfer -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M54,53l-6,6h4v7h4v-7h4l-6,-6z" />
+</vector>

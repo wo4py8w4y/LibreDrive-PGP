@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LibreDrive</string>
+    <string name="nav_files">Files</string>
+    <string name="nav_storage">Storage</string>
+    <string name="nav_status">Status</string>
+    <string name="nav_config">Setup</string>
+</resources>
