@@ -30,7 +30,10 @@ It remains **100% Free and Open Source (GPL-3.0)** with **zero Google Play Servi
 
 ## Publishing a Signed Release APK
 
-Pushing a version tag (e.g., `git tag v1.0.0-pgp && git push origin v1.0.0-pgp`; `*-debug` tags are excluded) runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which follows the same signing and release pattern as `SoundKandee`: verifies unit tests and the FOSS classpath, builds a signed `app-release.apk`, uploads it as a workflow artifact, and attaches it to the tag's GitHub Release.
+Pushing a version tag runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which follows the same signing and release pattern as `SoundKandee`:
+
+- **Signed release tags** (e.g., `v1.0.0-pgp`): verifies unit tests and the FOSS classpath, builds a keystore-signed `app-release.apk`, uploads it as a workflow artifact, and attaches it to the tag's GitHub Release.
+- **Debug pre-release tags** (e.g., `v1.0.0-pgp-debug`): requires no signing secrets, builds a pre-signed debug `app-debug.apk`, uploads it as a workflow artifact, and attaches it to a GitHub Pre-release for testing.
 
 Before publishing, add these repository Actions secrets:
 

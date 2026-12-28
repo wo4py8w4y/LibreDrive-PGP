@@ -2,16 +2,24 @@ name: Publish Release APK
 
 on:
   push:
-    tags:
-      - "v*"
-      - "!*-debug"
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: "APK build type to produce"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
 
 permissions:
   contents: write
 
 jobs:
-  publish:
+  publish-release:
+    if: (github.event_name == 'push' && !endsWith(github.ref_name, '-debug')) || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'release')
     runs-on: ubuntu-latest
 
     steps:
@@ -76,5 +84,56 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "$APK_PATH" \
               --title "LibreDrive PGP $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
+
+  publish-debug:
+    if: (github.event_name == 'push' && endsWith(github.ref_name, '-debug')) || (github.event_name == 'workflow_dispatch' && inputs.build_type == 'debug')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Unit Tests & FOSS Check
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon
+          if ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon | grep -qiE "com\.google\.(android\.gms|firebase|mlkit)|crashlytics|analytics"; then
+            echo "Proprietary dependency detected in releaseRuntimeClasspath!"
+            exit 1
+          fi
+          echo "Verified clean FOSS releaseRuntimeClasspath."
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LibreDrive-PGP-${{ github.ref_name }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Publish Debug APK to GitHub Pre-release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$APK_PATH" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK_PATH" \
+              --prerelease \
+              --title "LibreDrive PGP $GITHUB_REF_NAME (Debug Test APK)" \
               --generate-notes
           fi
