@@ -28,6 +28,26 @@ It remains **100% Free and Open Source (GPL-3.0)** with **zero Google Play Servi
 ./gradlew clean testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
 ```
 
+## Publishing a Signed Release APK
+
+Pushing a version tag (e.g., `git tag v1.0.0-pgp && git push origin v1.0.0-pgp`; `*-debug` tags are excluded) runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which follows the same signing and release pattern as `SoundKandee`: verifies unit tests and the FOSS classpath, builds a signed `app-release.apk`, uploads it as a workflow artifact, and attaches it to the tag's GitHub Release.
+
+Before publishing, add these repository Actions secrets:
+
+- `RELEASE_KEYSTORE_BASE64`: base64-encoded contents of the release JKS keystore
+- `RELEASE_KEYSTORE_PASSWORD`: keystore store password
+- `RELEASE_KEY_PASSWORD`: password for the key alias (`upload` by default)
+- `RELEASE_KEY_ALIAS` *(optional)*: overrides the default `upload` key alias
+
+To build a signed release APK locally:
+
+```bash
+KEYSTORE_PATH=/path/to/my-upload-key.jks \
+STORE_PASSWORD=... \
+KEY_PASSWORD=... \
+./gradlew :app:assembleRelease --no-daemon
+```
+
 ## License
 
 GNU General Public License v3.0 — see [LICENSE](LICENSE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
